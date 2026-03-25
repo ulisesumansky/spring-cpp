@@ -1,0 +1,48 @@
+image: ubuntu:22.04
+
+stages:
+  - format
+  - build
+  - test
+
+variables:
+  DEBIAN_FRONTEND: noninteractive
+
+before_script:
+  - apt-get update -y
+  # Install build dependencies, GStreamer, ZeroMQ, JSON, and Clang-Format
+  - apt-get install -y cmake g++ clang-format libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly libzmq3-dev nlohmann-json3-dev pkg-config git
+
+format_check:
+  stage: format
+  script:
+    - echo "Checking code format with clang-format..."
+    # --dry-run and --Werror cause the CI to fail if the code is not formatted according to the LLVM style
+    - find src include tests -iname *.hpp -o -iname *.cpp | xargs clang-format -style=LLVM --Werror --dry-run
+
+build_project:
+  stage: build
+  script:
+    - echo "Building Spring CPP..."
+    - mkdir build
+    - cd build
+    - cmake ..
+    - make -j$(nproc)
+  artifacts:
+    paths:
+      - build/spring
+      - build/springctl
+      - build/run_tests
+    expire_in: 1 day
+
+run_tests:
+  stage: test
+  dependencies:
+    - build_project
+  script:
+    - echo "Running Google Tests..."
+    - cd build
+    # Spin up the daemon in the background with the test configuration so elements can resolve natively
+    - ./spring ../tests/test_config.json &
+    - sleep 1 # Give ZeroMQ time to bind the IPC socket
+    - ./run_tests

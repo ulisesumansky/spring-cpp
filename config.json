@@ -1,0 +1,47 @@
+{
+  "pipelines": [
+    {
+      "id": "tv_channel_smpte",
+      "elements": [
+        {
+          "name": "videotestsrc",
+          "properties": {
+            "pattern": 0,
+            "is-live": true
+          }
+        },
+        {
+          "name": "timeoverlay",
+          "properties": {
+            "valignment": "bottom",
+            "halignment": "right"
+          }
+        },
+        {
+          "name": "autovideosink",
+          "properties": {
+            "sync": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "tv_channel_snow",
+      "elements": [
+        {
+          "name": "videotestsrc",
+          "properties": {
+            "pattern": 1,
+            "is-live": true
+          }
+        },
+        {
+          "name": "autovideosink",
+          "properties": {
+            "sync": false
+          }
+        }
+      ]
+    }
+  ]
+}
