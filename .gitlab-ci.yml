@@ -9,16 +9,25 @@ variables:
   DEBIAN_FRONTEND: noninteractive
 
 before_script:
-  - apt-get update -y
-  # Install build dependencies, GStreamer, ZeroMQ, JSON, and Clang-Format
-  - apt-get install -y cmake g++ clang-format libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly libzmq3-dev nlohmann-json3-dev pkg-config git
+  # Install prerequisites for downloading micromamba
+  - apt-get update && apt-get install -y curl bzip2 ca-certificates
+  
+  # Download and extract the micromamba static binary
+  - curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+  - export PATH="$PWD/bin:$PATH"
+  
+  # Initialize shell hook
+  - eval "$(micromamba shell hook --shell bash)"
+  
+  # Create and activate the environment
+  - micromamba create -y -n spring -f environment.yml
+  - micromamba activate spring
 
 format_check:
   stage: format
   script:
     - echo "Checking code format with clang-format..."
-    # --dry-run and --Werror cause the CI to fail if the code is not formatted according to the LLVM style
-    - find src include tests -iname *.hpp -o -iname *.cpp | xargs clang-format -style=LLVM --Werror --dry-run
+    - find src include tests -type f \( -iname "*.hpp" -o -iname "*.cpp" \) | xargs clang-format -style=LLVM --Werror --dry-run
 
 build_project:
   stage: build
@@ -42,7 +51,6 @@ run_tests:
   script:
     - echo "Running Google Tests..."
     - cd build
-    # Spin up the daemon in the background with the test configuration so elements can resolve natively
     - ./spring ../tests/test_config.json &
-    - sleep 1 # Give ZeroMQ time to bind the IPC socket
+    - sleep 1
     - ./run_tests
