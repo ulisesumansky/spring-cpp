@@ -1,0 +1,24 @@
+name: spring
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - cmake
+  - pkg-config
+  - make
+  - cxx-compiler
+  - clang-tools
+  
+  # Core dependencies
+  - nlohmann_json
+  - cppzmq
+  
+  # GStreamer Multimedia Framework
+  - gstreamer
+  - gst-plugins-base
+  - gst-plugins-good
+  - gst-plugins-bad
+  - gst-plugins-ugly  
+  
+  # Testing Framework
+  - gtest

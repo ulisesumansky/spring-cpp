@@ -1,0 +1,56 @@
+image: ubuntu:22.04
+
+stages:
+  - format
+  - build
+  - test
+
+variables:
+  DEBIAN_FRONTEND: noninteractive
+
+before_script:
+  # Install prerequisites for downloading micromamba
+  - apt-get update && apt-get install -y curl bzip2 ca-certificates
+  
+  # Download and extract the micromamba static binary
+  - curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+  - export PATH="$PWD/bin:$PATH"
+  
+  # Initialize shell hook
+  - eval "$(micromamba shell hook --shell bash)"
+  
+  # Create and activate the environment
+  - micromamba create -y -n spring -f environment.yml
+  - micromamba activate spring
+
+format_check:
+  stage: format
+  script:
+    - echo "Checking code format with clang-format..."
+    - find src include tests -type f \( -iname "*.hpp" -o -iname "*.cpp" \) | xargs clang-format -style=LLVM --Werror --dry-run
+
+build_project:
+  stage: build
+  script:
+    - echo "Building Spring CPP..."
+    - mkdir build
+    - cd build
+    - cmake ..
+    - make -j$(nproc)
+  artifacts:
+    paths:
+      - build/spring
+      - build/springctl
+      - build/run_tests
+    expire_in: 1 day
+
+run_tests:
+  stage: test
+  dependencies:
+    - build_project
+  script:
+    - echo "Running Google Tests..."
+    - cd build
+    - ./spring ../tests/test_config.json &
+    - sleep 1
+    - ./run_tests
