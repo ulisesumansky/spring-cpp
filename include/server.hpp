@@ -12,7 +12,7 @@ public:
   void run(const std::string &config_path);
 
 private:
-  void listenCommands();
-  PipelineManager manager;
-  GMainLoop *loop = nullptr;
+  void listen_commands();
+  PipelineManager m_manager;
+  GMainLoop *m_loop = nullptr;
 };

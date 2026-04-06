@@ -1,63 +1,34 @@
 {
-  "pipelines": [
+  "pipelines" : [
     {
-      "id": "structured_pipeline",
-      "elements": [
+      "id" : "structured_pipeline",
+      "elements" : [
         {
-          "name": "videotestsrc",
-          "properties": {
-            "pattern": 1,
-            "is-live": true
-          }
+          "name" : "videotestsrc",
+          "properties" : {"pattern" : 1, "is-live" : true}
         },
         {
-          "name": "timeoverlay",
-          "properties": {
-            "valignment": 2,
-            "halignment": 2
-          }
+          "name" : "timeoverlay",
+          "properties" : {"valignment" : 2, "halignment" : 2}
         },
         {
-          "name": "jpegenc",
-          "properties": {
-            "quality": 50
-          },
-          "link_caps": "image/jpeg,width=640,height=480"
+          "name" : "jpegenc",
+          "properties" : {"quality" : 50},
+          "link_caps" : "image/jpeg,width=640,height=480"
         },
-        {
-          "name": "jpegdec"
-        },
-        {
-          "name": "videoconvert"
-        },
-        {
-          "name": "fakesink",
-          "properties": {
-            "sync": false
-          }
-        }
+        {"name" : "jpegdec"}, {"name" : "videoconvert"},
+        {"name" : "fakesink", "properties" : {"sync" : false}}
       ]
     },
     {
-      "id": "audio_test_pipeline",
-      "elements": [
+      "id" : "audio_test_pipeline",
+      "elements" : [
         {
-          "name": "audiotestsrc",
-          "properties": {
-            "freq": 440.0,
-            "wave": 0,
-            "volume": 0.5
-          }
+          "name" : "audiotestsrc",
+          "properties" : {"freq" : 440.0, "wave" : 0, "volume" : 0.5}
         },
-        {
-          "name": "audioconvert"
-        },
-        {
-          "name": "autoaudiosink",
-          "properties": {
-            "sync": true
-          }
-        }
+        {"name" : "audioconvert"},
+        {"name" : "autoaudiosink", "properties" : {"sync" : true}}
       ]
     }
   ]
