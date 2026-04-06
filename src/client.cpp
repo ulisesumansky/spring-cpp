@@ -4,8 +4,6 @@
 #include <string>
 #include <zmq.hpp>
 
-static constexpr int TIMEOUT_MS = 3000;
-
 void Client::run(int argc, char *argv[]) {
   std::string command = "";
   for (int i = 1; i < argc; ++i) {
@@ -14,12 +12,12 @@ void Client::run(int argc, char *argv[]) {
       command += " ";
   }
 
-  zmq::context_t context(1);
+  zmq::context_t context(ipc::ZMQ_THREADS);
   zmq::socket_t socket(context, zmq::socket_type::req);
-  socket.set(zmq::sockopt::rcvtimeo, TIMEOUT_MS);
+  socket.set(zmq::sockopt::rcvtimeo, ipc::TIMEOUT_MS);
 
   try {
-    socket.connect(IPC_ENDPOINT);
+    socket.connect(ipc::ENDPOINT);
 
     zmq::message_t request(command.size());
     memcpy(request.data(), command.c_str(), command.size());
@@ -36,7 +34,7 @@ void Client::run(int argc, char *argv[]) {
     std::cout << reply.to_string() << std::endl;
   } catch (const zmq::error_t &e) {
     if (e.num() == EAGAIN) {
-      std::cerr << "Error: Timed out after " << TIMEOUT_MS
+      std::cerr << "Error: Timed out after " << ipc::TIMEOUT_MS
                 << "ms. Is the daemon running?" << std::endl;
     } else {
       std::cerr << "IPC connection error. Is the daemon running? Details: "

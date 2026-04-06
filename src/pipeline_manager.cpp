@@ -1,4 +1,5 @@
 #include "pipeline_manager.hpp"
+#include "constants.hpp"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -6,36 +7,32 @@
 
 using json = nlohmann::json;
 
-const std::string CMD_READ = "read";
-const std::string CMD_WRITE = "write";
-
-const std::string STATUS_START = "start";
-const std::string STATUS_STOP = "stop";
-
 PipelineManager::PipelineManager() {}
 
 PipelineManager::~PipelineManager() {
-  for (auto &pair : pipelines) {
+  for (auto &pair : m_pipelines) {
     gst_element_set_state(pair.second, GST_STATE_NULL);
     gst_object_unref(pair.second);
   }
 }
 
-bool PipelineManager::loadConfig(const std::string &filepath) {
+bool PipelineManager::load_config(const std::string &filepath) {
   std::ifstream file(filepath);
-  if (!file.is_open())
+  if (!file.is_open()) {
+    std::cerr << "Could not open the file:  " << filepath << std::endl;
     return false;
+  }
 
-  active_config = json::parse(file);
+  m_active_config = json::parse(file);
 
-  for (auto &pipeline_config : active_config["pipelines"]) {
-    std::string pipeline_id = pipeline_config["id"];
+  for (auto &pipeline_config : m_active_config[json_keys::PIPELINES]) {
+    std::string pipeline_id = pipeline_config[json_keys::ID];
     GstElement *pipeline = gst_pipeline_new(pipeline_id.c_str());
 
     GstElement *prev_element = nullptr;
 
-    for (auto &element_config : pipeline_config["elements"]) {
-      std::string name = element_config["name"];
+    for (auto &element_config : pipeline_config[json_keys::ELEMENTS]) {
+      std::string name = element_config[json_keys::NAME];
 
       GstElement *element =
           gst_element_factory_make(name.c_str(), name.c_str());
@@ -44,13 +41,15 @@ bool PipelineManager::loadConfig(const std::string &filepath) {
         continue;
       }
 
-      if (element_config.contains("properties")) {
-        for (auto &[key, value] : element_config["properties"].items()) {
+      if (element_config.contains(json_keys::PROPERTIES)) {
+        for (auto &[key, value] :
+             element_config[json_keys::PROPERTIES].items()) {
           std::string str_val;
           if (value.is_string())
             str_val = value.get<std::string>();
           else if (value.is_boolean())
-            str_val = value.get<bool>() ? "true" : "false";
+            str_val =
+                value.get<bool>() ? json_keys::TRUE_VAL : json_keys::FALSE_VAL;
           else if (value.is_number())
             str_val = std::to_string(value.get<double>());
 
@@ -62,15 +61,15 @@ bool PipelineManager::loadConfig(const std::string &filepath) {
       gst_bin_add(GST_BIN(pipeline), element);
 
       if (prev_element) {
-        if (element_config.contains("link_caps")) {
-          std::string caps_name = name + "_capsfilter";
-          GstElement *capsfilter =
-              gst_element_factory_make("capsfilter", caps_name.c_str());
+        if (element_config.contains(json_keys::LINK_CAPS)) {
+          std::string caps_name = name + "_" + json_keys::CAPSFILTER;
+          GstElement *capsfilter = gst_element_factory_make(
+              json_keys::CAPSFILTER.c_str(), caps_name.c_str());
           gst_bin_add(GST_BIN(pipeline), capsfilter);
 
           std::string caps_string =
-              element_config["link_caps"].get<std::string>();
-          gst_util_set_object_arg(G_OBJECT(capsfilter), "caps",
+              element_config[json_keys::LINK_CAPS].get<std::string>();
+          gst_util_set_object_arg(G_OBJECT(capsfilter), json_keys::CAPS.c_str(),
                                   caps_string.c_str());
 
           gst_element_link(prev_element, capsfilter);
@@ -83,13 +82,14 @@ bool PipelineManager::loadConfig(const std::string &filepath) {
       prev_element = element;
     }
 
-    pipelines[pipeline_id] = pipeline;
+    m_pipelines[pipeline_id] = pipeline;
     gst_element_set_state(pipeline, GST_STATE_PLAYING);
   }
   return true;
 }
 
-std::string PipelineManager::processCommand(const std::string &command_string) {
+std::string
+PipelineManager::process_command(const std::string &command_string) {
   std::istringstream input_stream(command_string);
   std::vector<std::string> arguments;
   std::string token;
@@ -99,31 +99,32 @@ std::string PipelineManager::processCommand(const std::string &command_string) {
   if (arguments.empty())
     return "{\"error\": \"Empty command\"}";
 
-  std::string action = arguments[0];
-  if (action == CMD_READ) {
-    return handleReadCommand(arguments);
+  std::string action = arguments[idx_number::ACTION];
+  if (action == commands::READ) {
+    return handle_read_command(arguments);
   }
 
-  if (action == CMD_WRITE) {
-    return handleWriteCommand(arguments);
+  if (action == commands::WRITE) {
+    return handle_write_command(arguments);
   }
 
   return "{\"error\": \"Unrecognized command\"}";
 }
 
-void PipelineManager::syncPipelineStates() {
-  for (auto &pipeline_json : active_config["pipelines"]) {
-    std::string pipeline_id = pipeline_json["id"];
-    auto pipeline_iterator = pipelines.find(pipeline_id);
-    if (pipeline_iterator != pipelines.end()) {
+void PipelineManager::sync_pipeline_states() {
+  for (auto &pipeline_json : m_active_config[json_keys::PIPELINES]) {
+    std::string pipeline_id = pipeline_json[json_keys::ID];
+    auto pipeline_iterator = m_pipelines.find(pipeline_id);
+    if (pipeline_iterator != m_pipelines.end()) {
       GstState state;
       gst_element_get_state(pipeline_iterator->second, &state, NULL, 0);
-      pipeline_json["state"] = gst_element_state_get_name(state);
+      pipeline_json[json_keys::STATE] = gst_element_state_get_name(state);
     }
   }
 }
 
-std::vector<std::string> PipelineManager::parsePath(const std::string &target) {
+std::vector<std::string>
+PipelineManager::parse_path(const std::string &target) {
   std::vector<std::string> path;
   std::stringstream ss(target);
   std::string item;
@@ -133,54 +134,55 @@ std::vector<std::string> PipelineManager::parsePath(const std::string &target) {
   return path;
 }
 
-json *PipelineManager::getPipelineConfig(const std::string &pipeline_id) {
-  for (auto &pipeline : active_config["pipelines"]) {
-    if (pipeline["id"] == pipeline_id) {
+json *PipelineManager::get_pipeline_config(const std::string &pipeline_id) {
+  for (auto &pipeline : m_active_config[json_keys::PIPELINES]) {
+    if (pipeline[json_keys::ID] == pipeline_id) {
       return &pipeline;
     }
   }
   return nullptr;
 }
 
-json *PipelineManager::getElementConfig(json *pipeline_config,
-                                        const std::string &element_id) {
-  if (!pipeline_config || !pipeline_config->contains("elements"))
+json *PipelineManager::get_element_config(json *pipeline_config,
+                                          const std::string &element_id) {
+  if (!pipeline_config || !pipeline_config->contains(json_keys::ELEMENTS))
     return nullptr;
-  for (auto &element : (*pipeline_config)["elements"]) {
-    if (element["name"] == element_id) {
+  for (auto &element : (*pipeline_config)[json_keys::ELEMENTS]) {
+    if (element[json_keys::NAME] == element_id) {
       return &element;
     }
   }
   return nullptr;
 }
 
-std::string PipelineManager::executeWriteStatus(const std::string &pipeline_id,
-                                                const std::string &value,
-                                                json *target_pipeline) {
-  auto pipeline_iterator = pipelines.find(pipeline_id);
-  if (pipeline_iterator == pipelines.end())
+std::string
+PipelineManager::execute_write_status(const std::string &pipeline_id,
+                                      const std::string &value,
+                                      json *target_pipeline) {
+  auto pipeline_iterator = m_pipelines.find(pipeline_id);
+  if (pipeline_iterator == m_pipelines.end())
     return "{\"error\": \"Pipeline not found\"}";
 
-  if (value == STATUS_START) {
+  if (value == commands::START) {
     gst_element_set_state(pipeline_iterator->second, GST_STATE_PLAYING);
-    (*target_pipeline)["state"] = "PLAYING";
+    (*target_pipeline)[json_keys::STATE] = gst_states::PLAYING;
     return "{\"status\": \"OK\", \"message\": \"Pipeline started\"}";
   }
 
-  if (value == STATUS_STOP) {
+  if (value == commands::STOP) {
     gst_element_set_state(pipeline_iterator->second, GST_STATE_PAUSED);
-    (*target_pipeline)["state"] = "PAUSED";
+    (*target_pipeline)[json_keys::STATE] = gst_states::PAUSED;
     return "{\"status\": \"OK\", \"message\": \"Pipeline stopped\"}";
   }
 
   return "{\"error\": \"Invalid status value\"}";
 }
 
-void PipelineManager::executeWriteProperty(const std::string &pipeline_id,
-                                           const std::string &gst_element_id,
-                                           const std::string &property_key,
-                                           const std::string &value) {
-  GstElement *element = gst_bin_get_by_name(GST_BIN(pipelines[pipeline_id]),
+void PipelineManager::execute_write_property(const std::string &pipeline_id,
+                                             const std::string &gst_element_id,
+                                             const std::string &property_key,
+                                             const std::string &value) {
+  GstElement *element = gst_bin_get_by_name(GST_BIN(m_pipelines[pipeline_id]),
                                             gst_element_id.c_str());
   if (element) {
     gst_util_set_object_arg(G_OBJECT(element), property_key.c_str(),
@@ -189,31 +191,34 @@ void PipelineManager::executeWriteProperty(const std::string &pipeline_id,
   }
 }
 
-std::string PipelineManager::executeWrite(const std::vector<std::string> &path,
-                                          const std::string &value) {
+std::string PipelineManager::execute_write(const std::vector<std::string> &path,
+                                           const std::string &value) {
   std::vector<std::string> full_path = path;
-  std::string pipeline_id = full_path[0];
+  std::string pipeline_id = full_path[idx_number::PIPELINE];
 
-  json *target_pipeline = getPipelineConfig(pipeline_id);
+  json *target_pipeline = get_pipeline_config(pipeline_id);
   if (!target_pipeline)
     return "{\"error\": \"Pipeline not found\"}";
 
-  if (full_path.size() == 2 && full_path[1] == "status") {
-    return executeWriteStatus(pipeline_id, value, target_pipeline);
+  if (full_path.size() == arguments::PATH_SIZE_STATUS &&
+      full_path[idx_number::ELEMENT] == "status") {
+    return execute_write_status(pipeline_id, value, target_pipeline);
   }
 
-  std::string element_id = full_path[1];
-  json *target_element = getElementConfig(target_pipeline, element_id);
+  std::string element_id = full_path[idx_number::ELEMENT];
+  json *target_element = get_element_config(target_pipeline, element_id);
   if (!target_element)
     return "{\"error\": \"Element not found\"}";
 
-  if (full_path.size() > 2 && full_path[2] != "properties" &&
-      full_path[2] != "link_caps") {
-    full_path.insert(full_path.begin() + 2, "properties");
+  if (full_path.size() > arguments::PATH_SIZE_STATUS &&
+      full_path[idx_number::PROPERTIES] != json_keys::PROPERTIES &&
+      full_path[idx_number::PROPERTIES] != json_keys::LINK_CAPS) {
+    full_path.insert(full_path.begin() + idx_number::PROPERTIES,
+                     json_keys::PROPERTIES);
   }
 
   json *current_node = target_element;
-  for (size_t i = 2; i < full_path.size() - 1; ++i) {
+  for (size_t i = idx_number::PROPERTIES; i < full_path.size() - 1; ++i) {
     if (current_node->contains(full_path[i])) {
       current_node = &(*current_node)[full_path[i]];
     } else {
@@ -225,54 +230,58 @@ std::string PipelineManager::executeWrite(const std::vector<std::string> &path,
   std::string property_key = full_path.back();
   (*current_node)[property_key] = value;
 
-  if (full_path[2] == "properties") {
-    executeWriteProperty(pipeline_id, element_id, property_key, value);
-  } else if (full_path[2] == "link_caps") {
-    executeWriteProperty(pipeline_id, element_id + "_capsfilter", "caps",
-                         value);
+  if (full_path[idx_number::PROPERTIES] == json_keys::PROPERTIES) {
+    execute_write_property(pipeline_id, element_id, property_key, value);
+  } else if (full_path[idx_number::PROPERTIES] == json_keys::LINK_CAPS) {
+    execute_write_property(pipeline_id,
+                           element_id + "_" + json_keys::CAPSFILTER,
+                           json_keys::CAPS, value);
   }
 
   return "{\"status\": \"OK\", \"message\": \"Property modified\"}";
 }
 
-std::string
-PipelineManager::handleReadCommand(const std::vector<std::string> &arguments) {
-  syncPipelineStates();
+std::string PipelineManager::handle_read_command(
+    const std::vector<std::string> &arguments) {
+  sync_pipeline_states();
 
-  if (arguments.size() == 1)
-    return active_config.dump(2);
-  if (arguments.size() != 2)
+  if (arguments.size() == arguments::MIN_READ_ARGS)
+    return m_active_config.dump(formatting::JSON_INDENT);
+  if (arguments.size() != arguments::MAX_READ_ARGS)
     return "{\"error\": \"Invalid read format\"}";
 
-  std::vector<std::string> path = parsePath(arguments[1]);
+  std::vector<std::string> path = parse_path(arguments[idx_number::PATH]);
   if (path.empty())
     return "{\"error\": \"Invalid read format\"}";
 
-  json *current_node = getPipelineConfig(path[0]);
+  json *current_node = get_pipeline_config(path[idx_number::PIPELINE]);
   if (!current_node)
     return "{\"error\": \"Pipeline not found\"}";
-  if (path.size() == 1)
-    return current_node->dump(2);
+  if (path.size() == arguments::MIN_READ_ARGS)
+    return current_node->dump(formatting::JSON_INDENT);
 
-  if (current_node->contains(path[1]) && path[1] != "elements") {
-    current_node = &(*current_node)[path[1]];
-    for (size_t i = 2; i < path.size(); ++i) {
+  if (current_node->contains(path[idx_number::ELEMENT]) &&
+      path[idx_number::ELEMENT] != json_keys::ELEMENTS) {
+    current_node = &(*current_node)[path[idx_number::ELEMENT]];
+    for (size_t i = idx_number::PROPERTIES; i < path.size(); ++i) {
       if (current_node->contains(path[i]))
         current_node = &(*current_node)[path[i]];
       else
         return "{\"error\": \"Path not found\"}";
     }
   } else {
-    current_node = getElementConfig(current_node, path[1]);
+    current_node = get_element_config(current_node, path[idx_number::ELEMENT]);
     if (!current_node)
       return "{\"error\": \"Element not found\"}";
 
-    if (path.size() > 2 && path[2] != "properties" && path[2] != "link_caps" &&
-        path[2] != "name") {
-      path.insert(path.begin() + 2, "properties");
+    if (path.size() > arguments::PATH_SIZE_STATUS &&
+        path[idx_number::PROPERTIES] != json_keys::PROPERTIES &&
+        path[idx_number::PROPERTIES] != json_keys::LINK_CAPS &&
+        path[idx_number::PROPERTIES] != json_keys::NAME) {
+      path.insert(path.begin() + idx_number::PROPERTIES, json_keys::PROPERTIES);
     }
 
-    for (size_t i = 2; i < path.size(); ++i) {
+    for (size_t i = idx_number::PROPERTIES; i < path.size(); ++i) {
       if (current_node->contains(path[i])) {
         current_node = &(*current_node)[path[i]];
       } else {
@@ -283,22 +292,24 @@ PipelineManager::handleReadCommand(const std::vector<std::string> &arguments) {
 
   if (current_node->is_string())
     return current_node->get<std::string>();
-  return current_node->dump(2);
+  return current_node->dump(formatting::JSON_INDENT);
 }
 
-std::string
-PipelineManager::handleWriteCommand(const std::vector<std::string> &arguments) {
-  if (arguments.size() < 3)
+std::string PipelineManager::handle_write_command(
+    const std::vector<std::string> &arguments) {
+  if (arguments.size() < arguments::MIN_WRITE_ARGS)
     return "{\"error\": \"Invalid write format\"}";
 
-  std::vector<std::string> path = parsePath(arguments[1]);
-  if (path.size() < 2)
+  std::vector<std::string> path = parse_path(arguments[idx_number::PATH]);
+  if (path.size() < arguments::MIN_PATH_VARS)
     return "{\"error\": \"Invalid path format\"}";
 
-  std::string value = arguments[2];
-  for (size_t i = 3; i < arguments.size(); ++i) {
+  std::string value = arguments[idx_number::VALUE];
+  for (size_t i = idx_number::EXTRA_VALS; i < arguments.size(); ++i) {
     value += " " + arguments[i];
   }
 
-  return executeWrite(path, value);
+  std::string result = execute_write(path, value);
+  sync_pipeline_states();
+  return result;
 }
